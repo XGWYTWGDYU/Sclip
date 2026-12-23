@@ -1,5 +1,5 @@
-.build/
-build/
+# No trailing slash: build may be a symbolic link.
+/build
 *.xcodeproj/xcuserdata/
 .DS_Store
 __pycache__/

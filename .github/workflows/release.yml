@@ -29,13 +29,12 @@ jobs:
         run: bash Scripts/build.sh
         env:
           SCLIP_SIGN_IDENTITY: '-'
-          SCLIP_BUILD_DIR: ${{ runner.temp }}/sclip
       - name: Make the disk image
-        run: bash Scripts/make-dmg.sh "$RUNNER_TEMP/sclip/Sclip.app" dist
+        run: bash Scripts/make-dmg.sh build/Sclip.app build/dist
       - uses: actions/upload-artifact@v7
         with:
           name: Sclip-arm64
-          path: dist/
+          path: build/dist/
           if-no-files-found: error
 
   release:

@@ -2,12 +2,10 @@
 set -euo pipefail
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$project_dir"
-# SCLIP_BUILD_DIR moves everything that is built (intermediates and Sclip.app) to another disk.
-if [ -n "${SCLIP_BUILD_DIR:-}" ]; then
-  derived="$SCLIP_BUILD_DIR/DerivedData"; output="$SCLIP_BUILD_DIR"
-else
-  derived="$project_dir/.build/DerivedData"; output="$project_dir/build"
-fi
+# Everything that is built goes into build/, which may be a symbolic link to a folder on another disk.
+mkdir -p build
+output="$(cd build && pwd -P)"
+derived="$output/DerivedData"
 app="$output/Sclip.app"
 if [ ! -f Sclip/Resources/Sclip.icns ]; then
   iconset="$(mktemp -d)/Sclip.iconset"
@@ -18,7 +16,6 @@ command -v xcodegen >/dev/null 2>&1 && xcodegen generate --quiet
 configuration="${1:-Release}"
 xcodebuild -project Sclip.xcodeproj -scheme Sclip -configuration "$configuration" \
   -derivedDataPath "$derived" build | grep -E "error|warning: unre|BUILD" || [ "${PIPESTATUS[0]}" -eq 0 ]  # A failed build must not package an old app.
-mkdir -p "$output"
 rm -rf "$app"
 ditto "$derived/Build/Products/$configuration/Sclip.app" "$app"
 # The app is signed as project.yml says (CODE_SIGN_IDENTITY, ad-hoc by default). With a certificate, macOS privacy grants
@@ -37,4 +34,4 @@ codesign --verify --deep --strict "$app"
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 for stale in "$derived"/Build/Products/*/Sclip.app; do [ -d "$stale" ] && "$lsregister" -u "$stale" 2>/dev/null || true; done
 "$lsregister" -f "$app"
-echo "应用已生成：$app"
+echo "应用已生成：build/Sclip.app"

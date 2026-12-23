@@ -38,7 +38,7 @@
 bash Scripts/build.sh
 ```
 
-产物是 `build/Sclip.app`。想放到其他磁盘，用 `SCLIP_BUILD_DIR=/路径` 指定输出目录。
+产物是 `build/Sclip.app`。
 
 ## 许可
 
