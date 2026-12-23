@@ -1,0 +1,64 @@
+name: Release
+
+# Pushing a tag such as v5.0.0 builds the arm64 disk image and publishes a release.
+# Started by hand, it only builds and keeps the disk image as an artifact.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check that the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version="$(sed -nE "s/.*CFBundleShortVersionString: '(.*)'/\1/p" project.yml)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but project.yml says $version"; exit 1; }
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Build
+        run: bash Scripts/build.sh
+        env:
+          SCLIP_SIGN_IDENTITY: '-'
+          SCLIP_BUILD_DIR: ${{ runner.temp }}/sclip
+      - name: Make the disk image
+        run: bash Scripts/make-dmg.sh "$RUNNER_TEMP/sclip/Sclip.app" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Sclip-arm64
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Sclip-arm64
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<'NOTES'
+          仅支持 Apple Silicon，macOS 15 或更高版本。
+
+          应用没有经过 Apple 公证。第一次打开被拦下时，到“系统设置 → 隐私与安全性”点“仍要打开”。
+
+          本版本以 GPL-3.0 发布，对应的源代码就是本标签的内容。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Sclip ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

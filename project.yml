@@ -1,0 +1,96 @@
+name: Sclip
+options:
+  bundleIdPrefix: app.sclip
+  developmentLanguage: zh-Hans
+  deploymentTarget:
+    macOS: '15.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    ARCHS: arm64
+    EXCLUDED_ARCHS: x86_64
+    MACOSX_DEPLOYMENT_TARGET: '15.0'
+    # Ad-hoc by default, so anyone can build. Scripts/build.sh signs again with your own certificate if it knows one.
+    CODE_SIGN_IDENTITY: '-'
+    CODE_SIGN_STYLE: Manual
+  configs:
+    Release:
+      # Leaves out debug symbols, which contain the paths of the machine that built the app.
+      DEPLOYMENT_POSTPROCESSING: true
+      STRIP_INSTALLED_PRODUCT: true
+      STRIP_STYLE: debugging
+      COPY_PHASE_STRIP: false
+targets:
+  Sclip:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sclip
+        excludes:
+          - '**/__pycache__/**'
+          - '**/*.pyc'
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
+      - path: Licenses/Apache-2.0.txt
+        buildPhase: resources
+    info:
+      path: Sclip/Info.plist
+      properties:
+        CFBundleDisplayName: Sclip
+        CFBundleLocalizations: [zh-Hans]
+        CFBundleShortVersionString: '5.0.0'
+        CFBundleVersion: '500'
+        CFBundleIconFile: Sclip.icns
+        LSUIElement: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.sclip.mac
+            CFBundleURLSchemes: [sclip]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: 图像
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image]
+          - CFBundleTypeName: 视频
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie]
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHighResolutionCapable: true
+        NSScreenCaptureUsageDescription: Sclip 需要屏幕录制权限来截图、录屏，以及识别所选区域中的文字。
+        NSMicrophoneUsageDescription: 录屏时如果开启麦克风，Sclip 会把你的声音一起录进视频。
+        NSDesktopFolderUsageDescription: Sclip 会把截图和录屏保存到桌面。
+        NSHumanReadableCopyright: 'Sclip contributors. Translation derived from Easydict © izual. GPL-3.0.'
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    dependencies:
+      # ONNX Runtime (official macOS arm64 build) for the bundled PP-OCRv5 text recognition.
+      - framework: Vendor/onnxruntime/lib/libonnxruntime.1.dylib
+        embed: true
+        codeSign: true
+    postBuildScripts:
+      # The licenses of bundled binaries have to travel with them.
+      - name: Copy ONNX Runtime licenses
+        script: |
+          cp "$SRCROOT/Vendor/onnxruntime/LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ONNXRuntime-LICENSE.txt"
+          cp "$SRCROOT/Vendor/onnxruntime/ThirdPartyNotices.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ONNXRuntime-ThirdPartyNotices.txt"
+        inputFiles:
+          - $(SRCROOT)/Vendor/onnxruntime/LICENSE
+          - $(SRCROOT)/Vendor/onnxruntime/ThirdPartyNotices.txt
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime-LICENSE.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime-ThirdPartyNotices.txt
+    settings:
+      base:
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Vendor/onnxruntime/include
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/Vendor/onnxruntime/lib
+        LD_RUNPATH_SEARCH_PATHS: '@executable_path/../Frameworks'
+        PRODUCT_BUNDLE_IDENTIFIER: app.sclip.mac
+        GENERATE_INFOPLIST_FILE: false
+        CODE_SIGN_ENTITLEMENTS: Sclip/Sclip.entitlements
+schemes:
+  Sclip:
+    build:
+      targets:
+        Sclip: all
