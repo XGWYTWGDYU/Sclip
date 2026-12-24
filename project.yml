@@ -40,8 +40,8 @@ targets:
       properties:
         CFBundleDisplayName: Sclip
         CFBundleLocalizations: [zh-Hans]
-        CFBundleShortVersionString: '5.0.0'
-        CFBundleVersion: '500'
+        CFBundleShortVersionString: '5.0.1'
+        CFBundleVersion: '501'
         CFBundleIconFile: Sclip.icns
         LSUIElement: true
         CFBundleURLTypes:
