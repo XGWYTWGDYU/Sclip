@@ -48,7 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
         preferences.$hideMenuBarIcon.receive(on: RunLoop.main).sink { [weak self] hidden in self?.statusItem?.isVisible = !hidden }.store(in: &cancellables)
-        preferences.$historyDays.merge(with: preferences.$historyLimit).debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+        Publishers.MergeMany(preferences.$historyDays, preferences.$historyLimit, preferences.$translationLimit,
+                             preferences.$captureLimit, preferences.$captureSizeLimitMB)
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { _ in ClipboardStore.shared.prune() }.store(in: &cancellables)
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in MainActor.assumeIsolated { ClipboardStore.shared.prune() } }
         buildMainMenu()

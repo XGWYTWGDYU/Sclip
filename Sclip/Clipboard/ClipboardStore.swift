@@ -73,6 +73,8 @@ final class ClipboardStore: ObservableObject {
     }()
     private var saveTask: Task<Void, Never>?
     private var thumbnails: [UUID: NSImage] = [:]
+    /// Disk usage per item folder. A record's files never change once it is listed.
+    private var byteCounts: [UUID: Int] = [:]
 
     nonisolated private static let maxPromisedFileCount = 10
     nonisolated private static let maxPromisedFileBytes = 25 * 1024 * 1024
@@ -513,18 +515,49 @@ final class ClipboardStore: ObservableObject {
 
     // MARK: Management
 
+    /// Deletes whatever is over a limit. Favorites are never deleted and do not count towards any limit.
     func prune() {
         let preferences = Preferences.shared
         let cutoff = preferences.historyDays > 0 ? Date().addingTimeInterval(-Double(preferences.historyDays) * 86400) : .distantPast
-        var kept: [ClipItem] = []
+        var expired: Set<UUID> = []
         var unpinned = 0
-        for item in items {
-            if item.pinned || item.isArchive { kept.append(item); continue }
-            if item.date < cutoff || unpinned >= max(10, preferences.historyLimit) { removeFiles(item.id); continue }
-            unpinned += 1
-            kept.append(item)
+        // Clipboard entries: too old or beyond the count, whichever comes first.
+        for item in items where !item.pinned && !item.isArchive {
+            if item.date < cutoff || unpinned >= max(10, preferences.historyLimit) { expired.insert(item.id) } else { unpinned += 1 }
         }
-        if kept.count != items.count { items = kept; scheduleSave() }
+        expired.formUnion(overflow(.translation, maxCount: preferences.translationLimit))
+        expired.formUnion(overflow(.capture, maxCount: preferences.captureLimit, maxBytes: preferences.captureSizeLimitMB * 1_000_000))
+        guard !expired.isEmpty else { return }
+        expired.forEach(removeFiles)
+        items.removeAll { expired.contains($0.id) }
+        scheduleSave()
+    }
+
+    /// Records over a limit: past the count the oldest go first, then past the size the largest go first.
+    private func overflow(_ kind: ClipItem.Kind, maxCount: Int, maxBytes: Int = 0) -> [UUID] {
+        var records = items.filter { $0.kind == kind && !$0.pinned }.sorted { $0.date > $1.date }
+        var removed: [UUID] = []
+        if maxCount > 0, records.count > maxCount {
+            removed = records[maxCount...].map(\.id)
+            records.removeLast(records.count - maxCount)
+        }
+        if maxBytes > 0 {
+            var total = records.reduce(0) { $0 + byteCount($1.id) }
+            for item in records.sorted(by: { byteCount($0.id) > byteCount($1.id) }) where total > maxBytes {
+                total -= byteCount(item.id)
+                removed.append(item.id)
+            }
+        }
+        return removed
+    }
+
+    /// Size on disk of everything stored for an item.
+    func byteCount(_ id: UUID) -> Int {
+        if let cached = byteCounts[id] { return cached }
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder(id), includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        let total = files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        byteCounts[id] = total
+        return total
     }
 
     func delete(_ item: ClipItem) {
@@ -541,9 +574,10 @@ final class ClipboardStore: ObservableObject {
     }
 
     /// Removes every screenshot / recording, or every translation.
-    func clearArchive(_ kind: ClipItem.Kind) {
-        for item in items where item.kind == kind { removeFiles(item.id) }
-        items.removeAll { $0.kind == kind }
+    func clearArchive(_ kind: ClipItem.Kind, keepingFavorites: Bool = false) {
+        let removed = Set(items.filter { $0.kind == kind && !(keepingFavorites && $0.pinned) }.map(\.id))
+        removed.forEach(removeFiles)
+        items.removeAll { removed.contains($0.id) }
         scheduleSave()
     }
 
@@ -574,6 +608,7 @@ final class ClipboardStore: ObservableObject {
             items.insert(item, at: 0)
             scheduleSave()
             if !item.isRecording { enqueueOCR(id) }
+            prune()
         } catch {
             try? FileManager.default.removeItem(at: directory)
         }
@@ -598,6 +633,7 @@ final class ClipboardStore: ObservableObject {
         if let existing = results.firstIndex(where: { $0.provider == provider }) { results[existing].text = text } else { results.append(ClipItem.Translation(provider: provider, text: text)) }
         item.translations = results
         items.insert(item, at: 0)
+        prune()
         scheduleSave()
     }
 
@@ -609,6 +645,7 @@ final class ClipboardStore: ObservableObject {
 
     private func removeFiles(_ id: UUID) {
         thumbnails[id] = nil
+        byteCounts[id] = nil
         try? FileManager.default.removeItem(at: folder(id))
     }
 

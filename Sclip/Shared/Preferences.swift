@@ -55,6 +55,10 @@ final class Preferences: ObservableObject {
     @Published var clipboardEnabled: Bool { didSet { defaults.set(clipboardEnabled, forKey: "clipboardEnabled") } }
     @Published var historyDays: Int { didSet { defaults.set(historyDays, forKey: "historyDays") } }
     @Published var historyLimit: Int { didSet { defaults.set(historyLimit, forKey: "historyLimit") } }
+    /// Limits for Sclip's own records; 0 means no limit.
+    @Published var translationLimit: Int { didSet { defaults.set(translationLimit, forKey: "translationLimit") } }
+    @Published var captureLimit: Int { didSet { defaults.set(captureLimit, forKey: "captureLimit") } }
+    @Published var captureSizeLimitMB: Int { didSet { defaults.set(captureSizeLimitMB, forKey: "captureSizeLimitMB") } }
     @Published var panelPosition: ClipboardPanelPosition { didSet { defaults.set(panelPosition.rawValue, forKey: "panelPosition") } }
     @Published var pasteDirectly: Bool { didSet { defaults.set(pasteDirectly, forKey: "pasteDirectly") } }
     @Published var linkCleanerEnabled: Bool { didSet { defaults.set(linkCleanerEnabled, forKey: "linkCleanerEnabled") } }
@@ -113,6 +117,9 @@ final class Preferences: ObservableObject {
         clipboardEnabled = defaults.bool(forKey: "clipboardEnabled")
         historyDays = defaults.integer(forKey: "historyDays")
         historyLimit = defaults.integer(forKey: "historyLimit")
+        translationLimit = defaults.integer(forKey: "translationLimit")
+        captureLimit = defaults.integer(forKey: "captureLimit")
+        captureSizeLimitMB = defaults.integer(forKey: "captureSizeLimitMB")
         panelPosition = ClipboardPanelPosition(rawValue: defaults.string(forKey: "panelPosition") ?? "") ?? .bottom
         pasteDirectly = defaults.bool(forKey: "pasteDirectly")
         linkCleanerEnabled = defaults.bool(forKey: "linkCleanerEnabled")

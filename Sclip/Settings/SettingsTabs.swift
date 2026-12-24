@@ -191,16 +191,42 @@ struct ClipboardSettingsView: View {
                 }
                 LabeledContent("清空历史") {
                     Button("清空…") {
-                        let alert = NSAlert()
-                        alert.messageText = "清空剪贴板历史？"
-                        alert.informativeText = "除收藏以外的记录会被永久删除，无法恢复。"
-                        alert.addButton(withTitle: "清空")
-                        alert.addButton(withTitle: "取消")
-                        if alert.runModal() == .alertFirstButtonReturn { ClipboardStore.shared.clearUnpinned() }
+                        confirmClear("清空剪贴板历史？") { ClipboardStore.shared.clearUnpinned() }
                     }
                 }
             } header: { Text("历史记录") } footer: {
-                SettingsCaption("收藏、截图与录制、翻译记录不受时长和数量限制。")
+                SettingsCaption("超过保存时长或最多保留条数，任一条件满足就删除。收藏不受限制。")
+            }
+            Section {
+                Picker("最多保留", selection: $preferences.translationLimit) {
+                    ForEach([100, 300, 1000, 3000, 10000], id: \.self) { Text("\($0) 条").tag($0) }
+                    Text("不限").tag(0)
+                }
+                LabeledContent("清除记录") {
+                    Button("清除全部…") {
+                        confirmClear("清除全部翻译记录？") { ClipboardStore.shared.clearArchive(.translation, keepingFavorites: true) }
+                    }
+                }
+            } header: { Text("翻译记录") } footer: {
+                SettingsCaption("超过条数时从最早的开始删除。收藏不受限制。")
+            }
+            Section {
+                Picker("最多保留", selection: $preferences.captureLimit) {
+                    ForEach([50, 100, 300, 1000, 3000], id: \.self) { Text("\($0) 条").tag($0) }
+                    Text("不限").tag(0)
+                }
+                Picker("占用空间上限", selection: $preferences.captureSizeLimitMB) {
+                    Text("500 MB").tag(500)
+                    ForEach([1, 2, 5, 10, 20], id: \.self) { Text("\($0) GB").tag($0 * 1000) }
+                    Text("不限").tag(0)
+                }
+                LabeledContent("清除记录") {
+                    Button("清除全部…") {
+                        confirmClear("清除全部截图和录制记录？") { ClipboardStore.shared.clearArchive(.capture, keepingFavorites: true) }
+                    }
+                }
+            } header: { Text("截图与录制记录") } footer: {
+                SettingsCaption("任一上限超出就删除：超过条数时删最早的，超过空间时删最大的（单个文件超过上限也会被删除）。收藏不受限制，也不计入。")
             }
             Section {
                 Picker("出现位置", selection: $preferences.panelPosition) {
@@ -260,6 +286,15 @@ struct ClipboardSettingsView: View {
         .sheet(item: $editing) { rule in
             RuleEditor(rule: rule, onSave: { rules.save($0); editing = nil }, onDelete: { rules.delete($0); editing = nil }, onCancel: { editing = nil })
         }
+    }
+
+    private func confirmClear(_ title: String, action: () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = "除收藏以外的记录会被永久删除，无法恢复。"
+        alert.addButton(withTitle: "清除")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn { action() }
     }
 }
 
