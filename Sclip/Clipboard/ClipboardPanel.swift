@@ -150,7 +150,7 @@ final class ClipboardPanelController {
         let margin: CGFloat = 10
         let frame: NSRect
         let defaults = UserDefaults.standard
-        // Sizes the user dragged to are remembered per layout.
+        // Sizes the user dragged to are remembered per layout, except the height when following the mouse.
         let height = min(visible.height * 0.8, max(Self.minEdgeHeight, defaults.double(forKey: "clipboardPanelHeight").nonZero ?? 306))
         let width = min(visible.width * 0.6, max(Self.minSideWidth, defaults.double(forKey: "clipboardPanelWidth").nonZero ?? 372))
         switch model.position {
@@ -159,19 +159,18 @@ final class ClipboardPanelController {
         case .left: frame = NSRect(x: visible.minX + margin, y: visible.minY + margin, width: width, height: visible.height - margin * 2)
         case .right: frame = NSRect(x: visible.maxX - width - margin, y: visible.minY + margin, width: width, height: visible.height - margin * 2)
         case .mouse:
-            let size = NSSize(width: min(visible.width - 20, max(Self.minMouseSize.width, defaults.double(forKey: "clipboardPanelMouseWidth").nonZero ?? 380)),
-                              height: min(visible.height - 20, max(Self.minMouseSize.height, defaults.double(forKey: "clipboardPanelMouseHeight").nonZero ?? 540)))
+            // Always reaches from the pointer down to the bottom of the screen; near the bottom it keeps a usable height.
             let mouse = NSEvent.mouseLocation
-            frame = NSRect(x: max(visible.minX + 8, min(mouse.x - 24, visible.maxX - size.width - 8)),
-                           y: max(visible.minY + 8, min(mouse.y - size.height + 24, visible.maxY - size.height - 8)),
-                           width: size.width, height: size.height)
+            let width = min(visible.width - 20, max(Self.minMouseSize.width, defaults.double(forKey: "clipboardPanelFloatingWidth").nonZero ?? 380))
+            let bottom = visible.minY + 8
+            let top = min(mouse.y + 24, visible.maxY - 8)
+            frame = NSRect(x: max(visible.minX + 8, min(mouse.x - 24, visible.maxX - width - 8)),
+                           y: bottom, width: width, height: max(Self.minMouseSize.height, top - bottom))
         }
         targetFrame = frame
 
         let panel = self.panel ?? FloatingPanel(contentRect: frame, level: .statusBar)
         panel.hasShadow = false
-        panel.styleMask.insert(.resizable)
-        panel.delegate = resizer
         configureResizing(panel, visible: visible, frame: frame)
         let host = ClearHostingView(rootView: ClipboardPanelView(model: model, store: ClipboardStore.shared))
         // The window size belongs to the user, not to SwiftUI's preferred size.
@@ -180,7 +179,8 @@ final class ClipboardPanelController {
         host.layer?.cornerRadius = 25
         host.layer?.cornerCurve = .continuous
         host.layer?.masksToBounds = true
-        // Wide grab zones along the edges that can move; the window's own resize border is only a few pixels.
+        // Wide grab zones along the edges that can move. The window itself is not resizable: AppKit would report
+        // the open and close animations as live resizes, and their frames would be saved as the user's size.
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
         host.frame = container.bounds
         host.autoresizingMask = [.width, .height]
@@ -191,7 +191,7 @@ final class ClipboardPanelController {
                 guard let self, let panel else { return }
                 self.resize(panel, edge: edge, by: delta)
             }
-            handle.onEnd = { [weak self] in self?.resizer.onEnd?() }
+            handle.onEnd = { [weak self] in self?.onResizeEnd?() }
             handle.place(in: container)
             container.addSubview(handle)
         }
@@ -212,7 +212,7 @@ final class ClipboardPanelController {
     private static let minEdgeHeight: CGFloat = 200
     private static let minSideWidth: CGFloat = 300
     private static let minMouseSize = NSSize(width: 320, height: 300)
-    private let resizer = PanelResizer()
+    private var onResizeEnd: (() -> Void)?
 
     /// Mouse layout: resize freely. Edge layouts: only the side facing the screen center moves
     /// (height for top/bottom, width for left/right); the panel stays docked to its edge.
@@ -230,7 +230,7 @@ final class ClipboardPanelController {
         }
         let position = model.position
         let margin: CGFloat = 10
-        resizer.onEnd = { [weak self, weak panel] in
+        onResizeEnd = { [weak self, weak panel] in
             guard let self, let panel else { return }
             var docked = panel.frame
             switch position {
@@ -246,9 +246,7 @@ final class ClipboardPanelController {
             switch position {
             case .bottom, .top: defaults.set(Double(docked.height), forKey: "clipboardPanelHeight")
             case .left, .right: defaults.set(Double(docked.width), forKey: "clipboardPanelWidth")
-            case .mouse:
-                defaults.set(Double(docked.width), forKey: "clipboardPanelMouseWidth")
-                defaults.set(Double(docked.height), forKey: "clipboardPanelMouseHeight")
+            case .mouse: defaults.set(Double(docked.width), forKey: "clipboardPanelFloatingWidth")
             }
         }
     }
@@ -793,15 +791,6 @@ private struct AppIcon: View {
     }
 }
 
-
-/// Reports the end of a live resize so the clipboard panel can re-dock and remember its size.
-private final class PanelResizer: NSObject, NSWindowDelegate {
-    var onEnd: (() -> Void)?
-    func windowDidEndLiveResize(_ notification: Notification) {
-        MainActor.assumeIsolated { onEnd?() }
-    }
-}
-
 private extension Double {
     var nonZero: Double? { self > 0 ? self : nil }
 }
@@ -820,6 +809,7 @@ final class ResizeEdgeView: NSView {
     var onResize: ((Edge, NSPoint) -> Void)?
     var onEnd: (() -> Void)?
     private var last: NSPoint?
+    private var dragged = false
     private let thickness: CGFloat = 10
 
     init(edge: Edge) {
@@ -865,16 +855,17 @@ final class ResizeEdgeView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    override func mouseDown(with event: NSEvent) { last = NSEvent.mouseLocation; cursor.set() }
+    override func mouseDown(with event: NSEvent) { last = NSEvent.mouseLocation; dragged = false; cursor.set() }
     override func mouseDragged(with event: NSEvent) {
         guard let start = last else { return }
         let now = NSEvent.mouseLocation
         last = now
+        dragged = true
         cursor.set()
         onResize?(edge, NSPoint(x: now.x - start.x, y: now.y - start.y))
     }
     override func mouseUp(with event: NSEvent) {
         last = nil
-        onEnd?()
+        if dragged { onEnd?() }
     }
 }
